@@ -1,8 +1,10 @@
 """FastAPI route definitions."""
 
+from pathlib import Path
 from typing import List
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, RedirectResponse
 
 from api.schemas import (
     AskRequest,
@@ -15,10 +17,18 @@ from api.schemas import (
 )
 
 router = APIRouter()
+STATIC_INDEX = Path(__file__).resolve().parent.parent / "static" / "index.html"
 
 
 def _get_service(request: Request):
     return request.app.state.rag_service
+
+
+@router.get("/", include_in_schema=False)
+async def root():
+    if STATIC_INDEX.exists():
+        return FileResponse(str(STATIC_INDEX))
+    return RedirectResponse(url="/docs")
 
 
 @router.get("/health", tags=["system"])

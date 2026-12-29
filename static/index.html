@@ -1,0 +1,991 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Highwatch RAG — Google Drive Knowledge Assistant</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --surface-alt: #f0f3f8;
+      --border: #dce2ec;
+      --text: #151b26;
+      --muted: #5a6578;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-soft: #e8f0fe;
+      --success: #0f766e;
+      --success-soft: #e6f6f4;
+      --warn: #b45309;
+      --warn-soft: #fef3e2;
+      --danger: #b91c1c;
+      --danger-soft: #feecec;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+      --radius: 12px;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f141c;
+        --surface: #161d27;
+        --surface-alt: #1d2633;
+        --border: #2a3444;
+        --text: #eef2f7;
+        --muted: #98a4b7;
+        --accent: #5b9bff;
+        --accent-hover: #7fb2ff;
+        --accent-soft: #1b2c4a;
+        --success: #34d399;
+        --success-soft: #133128;
+        --warn: #fbbf24;
+        --warn-soft: #362912;
+        --danger: #f87171;
+        --danger-soft: #3b1c1f;
+        --shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .app {
+      display: grid;
+      grid-template-rows: auto 1fr;
+      height: 100vh;
+      max-height: 100dvh;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.75rem 1.25rem;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    .logo {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, var(--accent), #4f46e5);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 0.95rem;
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+
+    .brand span {
+      display: block;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.3rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 500;
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      padding: 0.45rem 0.85rem;
+      border-radius: 8px;
+      font: inherit;
+      font-size: 0.82rem;
+      font-weight: 550;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      text-decoration: none;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--surface-alt);
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .btn-sm {
+      padding: 0.32rem 0.65rem;
+      font-size: 0.76rem;
+    }
+
+    main {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    aside {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 1rem;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 1.1rem;
+    }
+
+    .section-title {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 0 0 0.55rem;
+    }
+
+    .card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.8rem;
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.3rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.2rem;
+      margin-bottom: 0.7rem;
+    }
+
+    .tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 0.35rem 0.4rem;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .tab.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    label.field {
+      display: block;
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-bottom: 0.55rem;
+    }
+
+    input[type="text"], select, textarea {
+      width: 100%;
+      font: inherit;
+      font-size: 0.82rem;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.45rem 0.6rem;
+      margin-top: 0.22rem;
+    }
+
+    input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-bottom: 0.65rem;
+      cursor: pointer;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+    }
+
+    .sync-result {
+      margin-top: 0.65rem;
+      padding: 0.55rem 0.65rem;
+      border-radius: 8px;
+      font-size: 0.75rem;
+      background: var(--success-soft);
+      color: var(--success);
+      border: 1px solid var(--border);
+    }
+
+    .sync-result.error {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .sync-result details {
+      margin-top: 0.4rem;
+      color: var(--text);
+    }
+
+    .sync-result ul {
+      margin: 0.3rem 0 0;
+      padding-left: 1.1rem;
+    }
+
+    .doc-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+
+    .doc-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.5rem 0.6rem;
+      font-size: 0.77rem;
+    }
+
+    .doc-name {
+      font-weight: 600;
+      word-break: break-word;
+    }
+
+    .doc-meta {
+      display: flex;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+      color: var(--muted);
+      font-size: 0.7rem;
+      margin-top: 0.2rem;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 0.1rem 0.42rem;
+      border-radius: 999px;
+      font-size: 0.68rem;
+      font-weight: 600;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .badge-neutral {
+      background: var(--surface-alt);
+      color: var(--muted);
+    }
+
+    .badge-warn {
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+
+    .chat-pane {
+      display: grid;
+      grid-template-rows: 1fr auto;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .messages {
+      overflow-y: auto;
+      padding: 1.5rem 1.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      max-width: 920px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .welcome {
+      margin: auto 0;
+      text-align: center;
+      padding: 2rem 1rem;
+    }
+
+    .welcome h2 {
+      margin: 0 0 0.4rem;
+      font-size: 1.45rem;
+      letter-spacing: -0.02em;
+    }
+
+    .welcome p {
+      margin: 0 auto 1.25rem;
+      max-width: 520px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .chip-grid {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.5rem;
+      max-width: 680px;
+      margin: 0 auto;
+    }
+
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 0.45rem 0.85rem;
+      border-radius: 999px;
+      font: inherit;
+      font-size: 0.8rem;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .chip:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .msg {
+      display: flex;
+      flex-direction: column;
+      max-width: 85%;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+    }
+
+    .msg.assistant {
+      align-self: flex-start;
+      max-width: 92%;
+    }
+
+    .bubble {
+      padding: 0.8rem 1rem;
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      font-size: 0.92rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .msg.user .bubble {
+      background: var(--accent);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+
+    .msg.assistant .bubble {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+    }
+
+    .msg-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-top: 0.45rem;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .chunks-details {
+      margin-top: 0.55rem;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .chunks-details summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .chunk-box {
+      margin-top: 0.4rem;
+      padding: 0.55rem 0.7rem;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 0.76rem;
+    }
+
+    .composer-wrap {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 0.85rem 1.25rem;
+    }
+
+    .composer {
+      display: flex;
+      gap: 0.6rem;
+      align-items: flex-end;
+      max-width: 920px;
+      margin: 0 auto;
+    }
+
+    .composer textarea {
+      margin-top: 0;
+      resize: none;
+      min-height: 44px;
+      max-height: 140px;
+      padding: 0.65rem 0.85rem;
+      font-size: 0.9rem;
+    }
+
+    .composer button {
+      height: 44px;
+      padding: 0 1.1rem;
+      flex-shrink: 0;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 860px) {
+      main {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+      }
+      aside {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        max-height: 40vh;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <div class="logo" aria-hidden="true">H</div>
+        <div>
+          <h1>Highwatch RAG</h1>
+          <span>Personal ChatGPT over Google Drive</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="pill" id="statusPill" aria-live="polite">
+          <span class="dot"></span>
+          <span id="statusText">Loading…</span>
+        </span>
+        <button class="btn btn-sm" id="clearCacheBtn" type="button">Clear Cache</button>
+        <a class="btn btn-sm" href="/docs" target="_blank" rel="noopener">API Docs ↗</a>
+      </div>
+    </header>
+
+    <main>
+      <aside aria-label="Knowledge sync and filters">
+        <section>
+          <h2 class="section-title">Sync Knowledge</h2>
+          <div class="card">
+            <div class="tabs" role="tablist">
+              <button class="tab active" type="button" role="tab" aria-selected="true" data-tab="local">Local Folder</button>
+              <button class="tab" type="button" role="tab" aria-selected="false" data-tab="drive">Google Drive</button>
+            </div>
+
+            <div id="syncLocalPanel">
+              <label class="field">
+                Folder path
+                <input id="localPathInput" type="text" value="data/nimbus_sample_data/drive_upload" />
+              </label>
+              <label class="checkbox-row">
+                <input id="localForceCheck" type="checkbox" />
+                Force full re-index
+              </label>
+              <button class="btn btn-primary" id="syncLocalBtn" type="button" style="width:100%">
+                Sync Local Documents
+              </button>
+            </div>
+
+            <div id="syncDrivePanel" class="hidden">
+              <label class="field">
+                Google Drive Folder ID (optional if set in .env)
+                <input id="driveFolderInput" type="text" placeholder="e.g. 1AbC2dEf..." />
+              </label>
+              <label class="checkbox-row">
+                <input id="driveForceCheck" type="checkbox" />
+                Force full re-index
+              </label>
+              <button class="btn btn-primary" id="syncDriveBtn" type="button" style="width:100%">
+                Sync Google Drive
+              </button>
+            </div>
+
+            <div id="syncResult" class="sync-result hidden" role="status"></div>
+          </div>
+        </section>
+
+        <section>
+          <h2 class="section-title">Retrieval Filters</h2>
+          <div class="card">
+            <div class="grid-2">
+              <label class="field">
+                Folder
+                <select id="filterFolder">
+                  <option value="">All folders</option>
+                </select>
+              </label>
+              <label class="field">
+                File type
+                <select id="filterType">
+                  <option value="">All types</option>
+                  <option value=".pdf">.pdf</option>
+                  <option value=".docx">.docx</option>
+                  <option value=".txt">.txt</option>
+                  <option value=".md">.md</option>
+                </select>
+              </label>
+            </div>
+            <div class="grid-2">
+              <label class="field">
+                Source
+                <select id="filterSource">
+                  <option value="">All sources</option>
+                  <option value="local">local</option>
+                  <option value="gdrive">gdrive</option>
+                </select>
+              </label>
+              <label class="field">
+                Top K chunks
+                <select id="topKSelect">
+                  <option value="3">3</option>
+                  <option value="5" selected>5</option>
+                  <option value="8">8</option>
+                  <option value="10">10</option>
+                </select>
+              </label>
+            </div>
+            <label class="checkbox-row" style="margin-bottom:0">
+              <input id="includeChunksCheck" type="checkbox" checked />
+              Show retrieved chunk excerpts
+            </label>
+          </div>
+        </section>
+
+        <section>
+          <h2 class="section-title">Indexed Documents (<span id="docCount">0</span>)</h2>
+          <div id="docList" class="doc-list">
+            <div class="doc-item" style="color:var(--muted)">No documents indexed yet. Click "Sync Local Documents" above to load the sample dataset.</div>
+          </div>
+        </section>
+      </aside>
+
+      <section class="chat-pane" aria-label="Question answering chat">
+        <div class="messages" id="messages">
+          <div class="welcome" id="welcomeScreen">
+            <h2>Ask your documents anything</h2>
+            <p>Sync a local folder or Google Drive folder from the left sidebar, then ask questions grounded strictly in your company policies and SOPs.</p>
+            <div class="chip-grid" id="sampleChips">
+              <button class="chip" type="button">What is our refund policy?</button>
+              <button class="chip" type="button">What are our company policies on compliance?</button>
+              <button class="chip" type="button">How many earned leaves does an intern get?</button>
+              <button class="chip" type="button">What is the hotel limit for grade G7 in a Tier 2 city?</button>
+              <button class="chip" type="button">What should I do if I lose my laptop?</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <form class="composer" id="askForm">
+            <textarea id="queryInput" rows="1" placeholder="Ask a question about your synced documents…" aria-label="Your question" required></textarea>
+            <button class="btn btn-primary" id="sendBtn" type="submit">Ask</button>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    const state = { busy: false };
+
+    function setActiveTab(name) {
+      document.querySelectorAll(".tab").forEach((btn) => {
+        const active = btn.dataset.tab === name;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-selected", String(active));
+      });
+      $("syncLocalPanel").classList.toggle("hidden", name !== "local");
+      $("syncDrivePanel").classList.toggle("hidden", name !== "drive");
+    }
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => setActiveTab(btn.dataset.tab));
+    });
+
+    async function refreshStatusAndDocs() {
+      try {
+        const [statusRes, docsRes] = await Promise.all([
+          fetch("/status"),
+          fetch("/documents"),
+        ]);
+        if (statusRes.ok) {
+          const st = await statusRes.json();
+          $("statusText").textContent =
+            `${st.total_documents} docs · ${st.total_chunks} chunks · ${st.llm_provider}`;
+        }
+        if (docsRes.ok) {
+          const docs = await docsRes.json();
+          renderDocuments(docs);
+        }
+      } catch (err) {
+        $("statusText").textContent = "Server unreachable";
+      }
+    }
+
+    function renderDocuments(docs) {
+      $("docCount").textContent = String(docs.length);
+      const list = $("docList");
+      list.innerHTML = "";
+
+      const folderSelect = $("filterFolder");
+      const currentFolder = folderSelect.value;
+      const folders = new Set();
+
+      if (!docs.length) {
+        const empty = document.createElement("div");
+        empty.className = "doc-item";
+        empty.style.color = "var(--muted)";
+        empty.textContent = 'No documents indexed yet. Click "Sync Local Documents" to start.';
+        list.appendChild(empty);
+      } else {
+        for (const d of docs) {
+          if (d.folder) folders.add(d.folder);
+          const item = document.createElement("div");
+          item.className = "doc-item";
+
+          const name = document.createElement("div");
+          name.className = "doc-name";
+          name.textContent = d.file_name;
+
+          const meta = document.createElement("div");
+          meta.className = "doc-meta";
+
+          const folderBadge = document.createElement("span");
+          folderBadge.className = "badge badge-neutral";
+          folderBadge.textContent = d.folder || "root";
+
+          const typeBadge = document.createElement("span");
+          typeBadge.className = "badge";
+          typeBadge.textContent = d.file_type || "file";
+
+          const count = document.createElement("span");
+          count.textContent = `${d.chunk_count} chunk${d.chunk_count === 1 ? "" : "s"}`;
+
+          meta.append(folderBadge, typeBadge, count);
+          item.append(name, meta);
+          list.appendChild(item);
+        }
+      }
+
+      folderSelect.innerHTML = '<option value="">All folders</option>';
+      for (const f of Array.from(folders).sort()) {
+        const opt = document.createElement("option");
+        opt.value = f;
+        opt.textContent = f;
+        folderSelect.appendChild(opt);
+      }
+      folderSelect.value = currentFolder;
+    }
+
+    function showSyncResult(data, isError = false) {
+      const box = $("syncResult");
+      box.classList.remove("hidden", "error");
+      if (isError) {
+        box.classList.add("error");
+        box.textContent = data;
+        return;
+      }
+
+      box.innerHTML = "";
+      const summary = document.createElement("div");
+      summary.textContent =
+        `Synced in ${data.duration_seconds}s: +${data.added} added, ~${data.modified} modified, ` +
+        `${data.renamed} renamed, -${data.deleted} deleted, ${data.skipped_unchanged} unchanged` +
+        (data.unsupported ? `, ${data.unsupported} unsupported` : "");
+      box.appendChild(summary);
+
+      if (data.failed && data.failed.length) {
+        const details = document.createElement("details");
+        const sum = document.createElement("summary");
+        sum.textContent = `${data.failed.length} skipped/failed edge-case file(s)`;
+        details.appendChild(sum);
+
+        const ul = document.createElement("ul");
+        for (const f of data.failed) {
+          const li = document.createElement("li");
+          li.textContent = `${f.file_name}: ${f.reason}`;
+          ul.appendChild(li);
+        }
+        details.appendChild(ul);
+        box.appendChild(details);
+      }
+    }
+
+    async function runSync(endpoint, payload, button) {
+      const orig = button.textContent;
+      button.disabled = true;
+      button.textContent = "Syncing…";
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showSyncResult(data.detail || "Sync failed", true);
+        } else {
+          showSyncResult(data, false);
+          await refreshStatusAndDocs();
+        }
+      } catch (err) {
+        showSyncResult(`Network error: ${err.message}`, true);
+      } finally {
+        button.disabled = false;
+        button.textContent = orig;
+      }
+    }
+
+    $("syncLocalBtn").addEventListener("click", () => {
+      runSync(
+        "/sync-local",
+        {
+          folder_path: $("localPathInput").value.trim(),
+          source: "local",
+          force_full_sync: $("localForceCheck").checked,
+        },
+        $("syncLocalBtn")
+      );
+    });
+
+    $("syncDriveBtn").addEventListener("click", () => {
+      const folderId = $("driveFolderInput").value.trim();
+      runSync(
+        "/sync-drive",
+        {
+          folder_id: folderId || null,
+          force_full_sync: $("driveForceCheck").checked,
+        },
+        $("syncDriveBtn")
+      );
+    });
+
+    $("clearCacheBtn").addEventListener("click", async () => {
+      try {
+        await fetch("/cache", { method: "DELETE" });
+        const prev = $("clearCacheBtn").textContent;
+        $("clearCacheBtn").textContent = "Cache Cleared";
+        setTimeout(() => ($("clearCacheBtn").textContent = prev), 1500);
+      } catch (_) {}
+    });
+
+    function appendMessage(role, content, meta = null) {
+      const welcome = $("welcomeScreen");
+      if (welcome) welcome.remove();
+
+      const wrap = document.createElement("div");
+      wrap.className = `msg ${role}`;
+
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+      bubble.textContent = content;
+      wrap.appendChild(bubble);
+
+      if (role === "assistant" && meta) {
+        const metaRow = document.createElement("div");
+        metaRow.className = "msg-meta";
+
+        if (meta.sources && meta.sources.length) {
+          for (const src of meta.sources) {
+            const b = document.createElement("span");
+            b.className = "badge";
+            b.textContent = src;
+            metaRow.appendChild(b);
+          }
+        }
+
+        if (meta.cached) {
+          const cb = document.createElement("span");
+          cb.className = "badge badge-warn";
+          cb.textContent = "cached";
+          metaRow.appendChild(cb);
+        }
+
+        const info = document.createElement("span");
+        info.textContent = `${meta.provider_used || "rag"} · ${meta.latency_ms ?? 0} ms`;
+        metaRow.appendChild(info);
+        wrap.appendChild(metaRow);
+
+        if (meta.chunks && meta.chunks.length) {
+          const details = document.createElement("details");
+          details.className = "chunks-details";
+          const sum = document.createElement("summary");
+          sum.textContent = `View ${meta.chunks.length} retrieved chunk(s)`;
+          details.appendChild(sum);
+
+          for (const ch of meta.chunks) {
+            const box = document.createElement("div");
+            box.className = "chunk-box";
+            const header = document.createElement("div");
+            header.style.fontWeight = "600";
+            header.style.marginBottom = "0.2rem";
+            header.textContent =
+              `${ch.folder ? ch.folder + "/" : ""}${ch.file_name} (score: ${ch.score})`;
+            const text = document.createElement("div");
+            text.textContent = ch.text;
+            box.append(header, text);
+            details.appendChild(box);
+          }
+          wrap.appendChild(details);
+        }
+      }
+
+      $("messages").appendChild(wrap);
+      $("messages").scrollTop = $("messages").scrollHeight;
+      return wrap;
+    }
+
+    async function sendQuery(queryText) {
+      const query = queryText.trim();
+      if (!query || state.busy) return;
+      state.busy = true;
+      $("sendBtn").disabled = true;
+      $("queryInput").value = "";
+
+      appendMessage("user", query);
+      const pending = appendMessage("assistant", "Thinking…");
+
+      const filters = {};
+      if ($("filterFolder").value) filters.folder = $("filterFolder").value;
+      if ($("filterType").value) filters.file_type = $("filterType").value;
+      if ($("filterSource").value) filters.source = $("filterSource").value;
+
+      try {
+        const res = await fetch("/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            query,
+            top_k: Number($("topKSelect").value),
+            filters: Object.keys(filters).length ? filters : null,
+            include_chunks: $("includeChunksCheck").checked,
+          }),
+        });
+        const data = await res.json();
+        pending.remove();
+        if (!res.ok) {
+          appendMessage("assistant", `Error: ${data.detail || "Query failed"}`);
+        } else {
+          appendMessage("assistant", data.answer, data);
+        }
+      } catch (err) {
+        pending.remove();
+        appendMessage("assistant", `Network error: ${err.message}`);
+      } finally {
+        state.busy = false;
+        $("sendBtn").disabled = false;
+        $("queryInput").focus();
+      }
+    }
+
+    $("askForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      sendQuery($("queryInput").value);
+    });
+
+    $("queryInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendQuery($("queryInput").value);
+      }
+    });
+
+    document.querySelectorAll(".chip").forEach((chip) => {
+      chip.addEventListener("click", () => sendQuery(chip.textContent));
+    });
+
+    refreshStatusAndDocs();
+  </script>
+</body>
+</html>
