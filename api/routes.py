@@ -1,0 +1,93 @@
+"""FastAPI route definitions."""
+
+from typing import List
+
+from fastapi import APIRouter, HTTPException, Request
+
+from api.schemas import (
+    AskRequest,
+    AskResponse,
+    DocumentSummary,
+    StatusResponse,
+    SyncDriveRequest,
+    SyncLocalRequest,
+    SyncResponse,
+)
+
+router = APIRouter()
+
+
+def _get_service(request: Request):
+    return request.app.state.rag_service
+
+
+@router.get("/health", tags=["system"])
+async def health(request: Request):
+    service = _get_service(request)
+    return {
+        "status": "ok",
+        "total_documents": len(service.vector_store.unique_documents()),
+        "total_chunks": service.vector_store.total_chunks,
+    }
+
+
+@router.get("/status", response_model=StatusResponse, tags=["system"])
+async def status(request: Request):
+    return _get_service(request).status()
+
+
+@router.post("/sync-drive", response_model=SyncResponse, tags=["ingestion"])
+async def sync_drive(request: Request, body: SyncDriveRequest = SyncDriveRequest()):
+    service = _get_service(request)
+    try:
+        return await service.sync_drive(
+            folder_id=body.folder_id,
+            force_full_sync=body.force_full_sync,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Google Drive sync failed: {exc}") from exc
+
+
+@router.post("/sync-local", response_model=SyncResponse, tags=["ingestion"])
+async def sync_local(request: Request, body: SyncLocalRequest = SyncLocalRequest()):
+    service = _get_service(request)
+    try:
+        return await service.sync_local(
+            folder_path=body.folder_path,
+            source=body.source,
+            force_full_sync=body.force_full_sync,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Local sync failed: {exc}") from exc
+
+
+@router.post("/ask", response_model=AskResponse, tags=["query"])
+async def ask(request: Request, body: AskRequest):
+    service = _get_service(request)
+    filters = body.filters.to_dict() if body.filters else None
+    try:
+        return service.ask(
+            query=body.query,
+            top_k=body.top_k,
+            filters=filters,
+            include_chunks=body.include_chunks,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Query failed: {exc}") from exc
+
+
+@router.get("/documents", response_model=List[DocumentSummary], tags=["query"])
+async def list_documents(request: Request):
+    return _get_service(request).vector_store.unique_documents()
+
+
+@router.delete("/cache", tags=["system"])
+async def clear_cache(request: Request):
+    _get_service(request).cache.clear()
+    return {"status": "cache_cleared"}

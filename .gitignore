@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+.pytest_cache/
+
+# Environment & Secrets (NEVER commit)
+.env
+credentials/
+*service_account*.json
+*client_secret*.json
+token.json
+
+# Runtime storage & caches
+storage/
+!storage/.gitkeep
+
+# OS & Editors
+.DS_Store
+.vscode/
+.idea/
+*.log
