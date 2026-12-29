@@ -102,3 +102,39 @@ export async function syncDrive({ folderId = null, forceFullSync = false } = {})
 export async function clearCache() {
   return request('/cache', { method: 'DELETE' });
 }
+
+export async function uploadDocuments(files, folder = 'Uploads') {
+  const formData = new FormData();
+  for (const file of files) {
+    formData.append('files', file);
+  }
+  formData.append('folder', folder || 'Uploads');
+
+  const url = `${API_BASE_URL}/upload`;
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      body: formData,
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    const isJson = contentType.includes('application/json');
+    const data = isJson ? await response.json() : await response.text();
+
+    if (!response.ok) {
+      const detail =
+        (isJson && data && (data.detail || data.message)) ||
+        `Upload failed with status ${response.status}`;
+      throw new ApiError(detail, response.status, false);
+    }
+
+    return data;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(
+      `Cannot reach the Highwatch backend at ${API_BASE_URL}. Please make sure the FastAPI server is running.`,
+      null,
+      true
+    );
+  }
+}

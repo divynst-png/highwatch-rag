@@ -269,6 +269,92 @@ class RAGService:
         async with self._sync_lock:
             return await asyncio.to_thread(self._sync_local_blocking, folder_path, source, force_full_sync)
 
+    def _ingest_uploaded_files_blocking(self, items: List[Dict], folder: str) -> Dict:
+        start = time.monotonic()
+        clean_folder = (folder or "Uploads").strip().strip("/\\") or "Uploads"
+        # Prevent path traversal in folder name
+        safe_folder = Path(clean_folder).name or "Uploads"
+        upload_root = self.settings.storage_dir / "uploads"
+        dest_dir = upload_root / safe_folder
+        dest_dir.mkdir(parents=True, exist_ok=True)
+
+        state = SyncState.load(self.settings.sync_state_path)
+        uploaded: List[Dict] = []
+        failed: List[Dict] = []
+
+        for item in items:
+            raw_name = item["filename"] or "untitled"
+            safe_name = Path(raw_name).name
+            ext = Path(safe_name).suffix.lower()
+            if ext not in SUPPORTED_EXTENSIONS:
+                failed.append(
+                    {
+                        "file_name": safe_name,
+                        "doc_id": f"{safe_folder}/{safe_name}",
+                        "reason": f"Unsupported file type '{ext}'. Allowed: {', '.join(sorted(SUPPORTED_EXTENSIONS))}",
+                    }
+                )
+                continue
+
+            dest_path = dest_dir / safe_name
+            doc_id = f"uploads/{safe_folder}/{safe_name}"
+
+            try:
+                dest_path.write_bytes(item["content"])
+                doc = load_document(
+                    dest_path,
+                    upload_root,
+                    source="upload",
+                    doc_id=doc_id,
+                    file_name=safe_name,
+                    folder=safe_folder,
+                )
+                if doc is None:
+                    raise ValueError(f"Unsupported file type '{ext}'")
+
+                chunk_count = self._index_loaded_document(doc)
+                state.files[doc_id] = {
+                    "source": "upload",
+                    "file_name": safe_name,
+                    "folder": safe_folder,
+                    "content_hash": doc["content_hash"],
+                    "local_path": str(dest_path),
+                }
+                uploaded.append(
+                    {
+                        "file_name": safe_name,
+                        "doc_id": doc_id,
+                        "folder": safe_folder,
+                        "chunks_indexed": chunk_count,
+                    }
+                )
+            except Exception as exc:
+                logger.warning("Failed processing uploaded file %s: %s", safe_name, exc)
+                failed.append(
+                    {
+                        "file_name": safe_name,
+                        "doc_id": doc_id,
+                        "reason": str(exc),
+                    }
+                )
+
+        state.save(self.settings.sync_state_path)
+        if uploaded:
+            self.cache.clear()
+
+        return {
+            "status": "completed",
+            "uploaded": uploaded,
+            "failed": failed,
+            "total_documents": len(self.vector_store.unique_documents()),
+            "total_chunks": self.vector_store.total_chunks,
+            "duration_seconds": round(time.monotonic() - start, 3),
+        }
+
+    async def ingest_uploads(self, items: List[Dict], folder: str = "Uploads") -> Dict:
+        async with self._sync_lock:
+            return await asyncio.to_thread(self._ingest_uploaded_files_blocking, items, folder)
+
     def ask(
         self,
         query: str,

@@ -37,6 +37,22 @@ class FileSyncError(BaseModel):
     reason: str
 
 
+class UploadedFileResult(BaseModel):
+    file_name: str
+    doc_id: str
+    folder: str
+    chunks_indexed: int
+
+
+class UploadResponse(BaseModel):
+    status: str
+    uploaded: List[UploadedFileResult] = Field(default_factory=list)
+    failed: List[FileSyncError] = Field(default_factory=list)
+    total_documents: int = 0
+    total_chunks: int = 0
+    duration_seconds: float = 0.0
+
+
 class SyncResponse(BaseModel):
     status: str
     source: str

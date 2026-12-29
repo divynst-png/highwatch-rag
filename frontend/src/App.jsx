@@ -5,6 +5,7 @@ import {
   checkHealth,
   getDocuments,
   getStatus,
+  uploadDocuments,
 } from './api/client';
 import ChatPage from './components/ChatPage';
 import KnowledgeBasePage from './components/KnowledgeBasePage';
@@ -38,6 +39,8 @@ export default function App() {
   );
   const [inputValue, setInputValue] = useState('');
   const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadNotice, setUploadNotice] = useState(null);
 
   const [health, setHealth] = useState({
     connected: false,
@@ -133,6 +136,33 @@ export default function App() {
       }
       return next;
     });
+  };
+
+  const handleUploadFiles = async (files) => {
+    if (!files?.length || uploading) return;
+    setUploading(true);
+    setUploadNotice(null);
+    try {
+      const res = await uploadDocuments(files, 'Uploads');
+      const count = res.uploaded?.length || 0;
+      const names = (res.uploaded || []).map((u) => u.file_name).join(', ');
+      if (count > 0) {
+        setUploadNotice({
+          type: 'success',
+          message: `Added ${count} document${count === 1 ? '' : 's'} (${names}). You can ask questions about them right away!`,
+        });
+      } else if (res.failed?.length) {
+        setUploadNotice({
+          type: 'error',
+          message: res.failed.map((f) => `${f.file_name}: ${f.reason}`).join(' · '),
+        });
+      }
+      await refreshAll();
+    } catch (err) {
+      setUploadNotice({ type: 'error', message: err.message });
+    } finally {
+      setUploading(false);
+    }
   };
 
   const handleSend = async (rawQuery) => {
@@ -273,6 +303,10 @@ export default function App() {
             inputValue={inputValue}
             onInputChange={setInputValue}
             onSend={handleSend}
+            onUploadFiles={handleUploadFiles}
+            uploading={uploading}
+            uploadNotice={uploadNotice}
+            onDismissUploadNotice={() => setUploadNotice(null)}
             sending={sending}
             backendConnected={health.connected}
             totalDocuments={health.totalDocuments}

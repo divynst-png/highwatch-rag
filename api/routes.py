@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import List
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 
 from api.schemas import (
@@ -14,6 +14,7 @@ from api.schemas import (
     SyncDriveRequest,
     SyncLocalRequest,
     SyncResponse,
+    UploadResponse,
 )
 
 router = APIRouter()
@@ -75,6 +76,27 @@ async def sync_local(request: Request, body: SyncLocalRequest = SyncLocalRequest
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Local sync failed: {exc}") from exc
+
+
+@router.post("/upload", response_model=UploadResponse, tags=["ingestion"])
+async def upload_documents(
+    request: Request,
+    files: List[UploadFile] = File(...),
+    folder: str = Form("Uploads"),
+):
+    if not files:
+        raise HTTPException(status_code=400, detail="Please select at least one file to upload.")
+
+    service = _get_service(request)
+    items = []
+    for upload in files:
+        content = await upload.read()
+        items.append({"filename": upload.filename or "untitled", "content": content})
+
+    try:
+        return await service.ingest_uploads(items=items, folder=folder)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"File upload failed: {exc}") from exc
 
 
 @router.post("/ask", response_model=AskResponse, tags=["query"])

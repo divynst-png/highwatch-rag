@@ -1,15 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   FolderOpen,
   HardDrive,
+  Loader2,
   Search,
+  UploadCloud,
 } from 'lucide-react';
-import { syncDrive, syncLocal } from '../api/client';
+import { syncDrive, syncLocal, uploadDocuments } from '../api/client';
 import DocumentCard from './DocumentCard';
 import SyncButton from './SyncButton';
+
+const ACCEPTED_TYPES = '.pdf,.docx,.txt,.md';
 
 export default function KnowledgeBasePage({
   documents,
@@ -19,8 +24,18 @@ export default function KnowledgeBasePage({
   onAfterSync,
   mode = 'knowledge',
 }) {
+  const fileInputRef = useRef(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [folderFilter, setFolderFilter] = useState('');
+
+  // Easy drag-and-drop upload state
+  const [dragging, setDragging] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadResult, setUploadResult] = useState(null);
+  const [uploadError, setUploadError] = useState(null);
+  const [uploadFolder, setUploadFolder] = useState('Uploads');
+
+  // Optional Drive / Local folder sync state
   const [syncingLocal, setSyncingLocal] = useState(false);
   const [syncingDrive, setSyncingDrive] = useState(false);
   const [folderPath, setFolderPath] = useState('data/nimbus_sample_data/drive_upload');
@@ -48,6 +63,29 @@ export default function KnowledgeBasePage({
       return matchesFolder && matchesQuery;
     });
   }, [documents, searchQuery, folderFilter]);
+
+  const handleUpload = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    setUploading(true);
+    setUploadError(null);
+    setUploadResult(null);
+    try {
+      const res = await uploadDocuments(files, uploadFolder.trim() || 'Uploads');
+      setUploadResult(res);
+      await onAfterSync?.();
+    } catch (err) {
+      setUploadError(err.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setDragging(false);
+    handleUpload(e.dataTransfer?.files);
+  };
 
   const handleSyncLocal = async () => {
     setSyncingLocal(true);
@@ -89,13 +127,14 @@ export default function KnowledgeBasePage({
               {mode === 'documents' ? 'Documents' : 'Knowledge Base'}
             </h2>
             <p className="text-sm text-bark-muted">
-              Browse every document currently indexed by Highwatch and sync updates from your folders.
+              Drag and drop documents to index them right away, or sync from Google Drive.
             </p>
           </div>
           <SyncButton
-            label="Sync Documents"
+            label="Load Sample Docs"
+            variant="secondary"
             loading={syncingLocal}
-            disabled={!backendConnected || syncingDrive}
+            disabled={!backendConnected || syncingDrive || uploading}
             onClick={handleSyncLocal}
           />
         </div>
@@ -127,77 +166,186 @@ export default function KnowledgeBasePage({
           </div>
         </div>
 
-        {/* Sync controls */}
-        <div className="rounded-2xl border border-line bg-paper p-5 space-y-4 shadow-[0_1px_2px_rgba(44,42,38,0.04)]">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-bark">
-                <FolderOpen className="h-3.5 w-3.5 text-forest" />
-                Local Folder Path (<code className="font-mono font-normal">POST /sync-local</code>)
-              </label>
-              <input
-                type="text"
-                value={folderPath}
-                onChange={(e) => setFolderPath(e.target.value)}
-                placeholder="data/nimbus_sample_data/drive_upload"
-                className="w-full rounded-xl border border-line bg-cream px-3 py-2 text-sm text-bark focus:border-sage focus:outline-none"
-              />
+        {/* Primary Easy Drag & Drop Upload Area */}
+        <section className="rounded-2xl border border-line bg-paper p-5 space-y-4 shadow-[0_1px_2px_rgba(44,42,38,0.04)]">
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={handleDrop}
+            onClick={() => !uploading && backendConnected && fileInputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-8 text-center transition-all cursor-pointer ${
+              dragging
+                ? 'border-forest bg-sage-soft'
+                : 'border-sage-border bg-cream/70 hover:bg-sage-soft/40 hover:border-forest/60'
+            } ${!backendConnected ? 'opacity-60 pointer-events-none' : ''}`}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept={ACCEPTED_TYPES}
+              onChange={(e) => {
+                handleUpload(e.target.files);
+                e.target.value = '';
+              }}
+              className="hidden"
+            />
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sage-soft text-forest mb-3">
+              {uploading ? (
+                <Loader2 className="h-6 w-6 animate-spin" />
+              ) : (
+                <UploadCloud className="h-6 w-6" strokeWidth={1.7} />
+              )}
             </div>
-
-            <div className="space-y-2">
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-bark">
-                <HardDrive className="h-3.5 w-3.5 text-forest" />
-                Google Drive Folder ID (<code className="font-mono font-normal">POST /sync-drive</code>)
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={driveFolderId}
-                  onChange={(e) => setDriveFolderId(e.target.value)}
-                  placeholder="Optional if set in .env"
-                  className="flex-1 min-w-0 rounded-xl border border-line bg-cream px-3 py-2 text-sm text-bark focus:border-sage focus:outline-none"
-                />
-                <SyncButton
-                  label="Sync Drive"
-                  variant="secondary"
-                  loading={syncingDrive}
-                  disabled={!backendConnected || syncingLocal}
-                  onClick={handleSyncDrive}
-                />
-              </div>
-            </div>
+            <p className="text-sm font-semibold text-bark">
+              {uploading
+                ? 'Uploading and indexing your documents…'
+                : 'Click to choose files or drag & drop them here'}
+            </p>
+            <p className="mt-1 text-xs text-bark-muted">
+              Supports PDF, DOCX, TXT, and MD — no file paths needed
+            </p>
           </div>
 
-          {syncError && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-bark-muted">
+            <label htmlFor="uploadFolder" className="font-medium text-bark">
+              Save to folder label:
+            </label>
+            <input
+              id="uploadFolder"
+              type="text"
+              value={uploadFolder}
+              onChange={(e) => setUploadFolder(e.target.value)}
+              placeholder="Uploads"
+              className="w-40 rounded-lg border border-line bg-cream px-2.5 py-1 text-xs text-bark focus:border-sage focus:outline-none"
+            />
+          </div>
+
+          {uploadError && (
             <div className="flex items-start gap-2 rounded-xl border border-clay-ink/25 bg-clay-soft px-3.5 py-2.5 text-sm text-clay-ink">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-              <span>{syncError}</span>
+              <span>{uploadError}</span>
             </div>
           )}
 
-          {syncResult && (
-            <div className="rounded-xl border border-sage-border bg-sage-soft px-4 py-3 text-sm text-forest space-y-1.5">
+          {uploadResult && (
+            <div className="rounded-xl border border-sage-border bg-sage-soft px-4 py-3 text-sm text-forest space-y-1">
               <p className="font-medium">
-                Sync completed in {syncResult.duration_seconds}s: +{syncResult.added} added, ~{syncResult.modified} modified, {syncResult.renamed} renamed, -{syncResult.deleted} deleted, {syncResult.skipped_unchanged} unchanged
-                {syncResult.unsupported ? `, ${syncResult.unsupported} unsupported` : ''}.
+                Uploaded {uploadResult.uploaded?.length || 0} file(s) in {uploadResult.duration_seconds}s.
               </p>
-              {syncResult.failed?.length > 0 && (
-                <details className="text-xs text-bark pt-1">
-                  <summary className="cursor-pointer font-medium text-amber-ink">
-                    {syncResult.failed.length} skipped/unreadable file(s)
-                  </summary>
-                  <ul className="mt-1.5 list-disc pl-5 space-y-0.5 text-bark-muted">
-                    {syncResult.failed.map((item) => (
-                      <li key={item.doc_id}>
-                        <span className="font-medium text-bark">{item.file_name}</span>: {item.reason}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
+              {uploadResult.failed?.length > 0 && (
+                <ul className="list-disc pl-5 text-xs text-amber-ink space-y-0.5">
+                  {uploadResult.failed.map((f) => (
+                    <li key={f.doc_id}>
+                      <span className="font-medium">{f.file_name}</span>: {f.reason}
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           )}
-        </div>
+        </section>
+
+        {/* Secondary: Google Drive & Local Folder Sync */}
+        <details className="group rounded-2xl border border-line bg-paper p-5 shadow-[0_1px_2px_rgba(44,42,38,0.04)]">
+          <summary className="flex items-center justify-between cursor-pointer text-sm font-semibold text-bark list-none">
+            <span className="inline-flex items-center gap-2">
+              <HardDrive className="h-4 w-4 text-forest" />
+              Sync from Google Drive or Local Folder
+            </span>
+            <ChevronDown className="h-4 w-4 text-bark-soft transition-transform group-open:rotate-180" />
+          </summary>
+
+          <div className="mt-4 pt-4 border-t border-line/70 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-bark">
+                  <HardDrive className="h-3.5 w-3.5 text-forest" />
+                  Google Drive Folder ID (<code className="font-mono font-normal">POST /sync-drive</code>)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={driveFolderId}
+                    onChange={(e) => setDriveFolderId(e.target.value)}
+                    placeholder="Optional if set in .env"
+                    className="flex-1 min-w-0 rounded-xl border border-line bg-cream px-3 py-2 text-sm text-bark focus:border-sage focus:outline-none"
+                  />
+                  <SyncButton
+                    label="Sync Drive"
+                    loading={syncingDrive}
+                    disabled={!backendConnected || syncingLocal || uploading}
+                    onClick={handleSyncDrive}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-bark">
+                  <FolderOpen className="h-3.5 w-3.5 text-forest" />
+                  Local Folder Path (<code className="font-mono font-normal">POST /sync-local</code>)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={folderPath}
+                    onChange={(e) => setFolderPath(e.target.value)}
+                    placeholder="data/nimbus_sample_data/drive_upload"
+                    className="flex-1 min-w-0 rounded-xl border border-line bg-cream px-3 py-2 text-sm text-bark focus:border-sage focus:outline-none"
+                  />
+                  <SyncButton
+                    label="Sync"
+                    variant="secondary"
+                    loading={syncingLocal}
+                    disabled={!backendConnected || syncingDrive || uploading}
+                    onClick={handleSyncLocal}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {syncError && (
+              <div className="flex items-start gap-2 rounded-xl border border-clay-ink/25 bg-clay-soft px-3.5 py-2.5 text-sm text-clay-ink">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{syncError}</span>
+              </div>
+            )}
+
+            {syncResult && (
+              <div className="rounded-xl border border-sage-border bg-sage-soft px-4 py-3 text-sm text-forest space-y-1.5">
+                <p className="font-medium">
+                  Sync completed in {syncResult.duration_seconds}s: +{syncResult.added} added, ~{syncResult.modified} modified, {syncResult.renamed} renamed, -{syncResult.deleted} deleted, {syncResult.skipped_unchanged} unchanged
+                  {syncResult.unsupported ? `, ${syncResult.unsupported} unsupported` : ''}.
+                </p>
+                {syncResult.failed?.length > 0 && (
+                  <details className="text-xs text-bark pt-1">
+                    <summary className="cursor-pointer font-medium text-amber-ink">
+                      {syncResult.failed.length} skipped/unreadable file(s)
+                    </summary>
+                    <ul className="mt-1.5 list-disc pl-5 space-y-0.5 text-bark-muted">
+                      {syncResult.failed.map((item) => (
+                        <li key={item.doc_id}>
+                          <span className="font-medium text-bark">{item.file_name}</span>: {item.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            )}
+          </div>
+        </details>
 
         {/* Search & filter bar */}
         <div className="flex flex-col sm:flex-row gap-3">
@@ -252,7 +400,7 @@ export default function KnowledgeBasePage({
             </p>
             <p className="text-xs text-bark-muted">
               {documents.length === 0
-                ? 'Click “Sync Documents” above to index your local sample folder or sync from Google Drive.'
+                ? 'Drag and drop files above, or click “Load Sample Docs”.'
                 : 'Try clearing your search or selecting a different folder.'}
             </p>
           </div>

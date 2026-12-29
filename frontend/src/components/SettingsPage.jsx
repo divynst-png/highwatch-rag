@@ -152,17 +152,15 @@ export default function SettingsPage({ status, statusError, onRefreshStatus }) {
           <ul className="space-y-1.5 text-xs text-bark-muted">
             <li className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-forest" />
-              Connected: <code className="font-mono">GET /health</code>,{' '}
+              All endpoints connected:{' '}
+              <code className="font-mono">GET /health</code>,{' '}
               <code className="font-mono">GET /status</code>,{' '}
               <code className="font-mono">GET /documents</code>,{' '}
               <code className="font-mono">POST /ask</code>,{' '}
+              <code className="font-mono">POST /upload</code>,{' '}
               <code className="font-mono">POST /sync-local</code>,{' '}
               <code className="font-mono">POST /sync-drive</code>,{' '}
               <code className="font-mono">DELETE /cache</code>
-            </li>
-            <li className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-amber-500" />
-              Not yet in backend: Direct browser file upload (<code className="font-mono">POST /upload</code>), so the upload button is intentionally omitted.
             </li>
           </ul>
         </section>
