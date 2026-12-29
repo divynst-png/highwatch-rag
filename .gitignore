@@ -25,3 +25,8 @@ storage/
 .vscode/
 .idea/
 *.log
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
