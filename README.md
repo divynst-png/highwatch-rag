@@ -1,217 +1,133 @@
 # Highwatch RAG over Google Drive
 
-An end-to-end **Retrieval-Augmented Generation (RAG)** service built with **FastAPI**, **Google Drive API**, **SentenceTransformers**, and **FAISS**. It connects to a Google Drive folder (via Service Account or OAuth2), recursively ingests PDFs, DOCX files, TXT/MD files, and native Google Docs, tracks incremental changes (add / edit / rename / delete), caches repeated queries, supports metadata filtering, and returns grounded answers with source citations.
+Ask questions about the documents in a Google Drive folder and get answers with their sources.
+Built for the Highwatch AI trial assignment.
 
-## Architecture
+## How it works
 
-```mermaid
-flowchart LR
-    Drive["Google Drive / Local Folder"] --> Connector["connectors/google_drive.py<br/>(OAuth2 / Service Account + Diff)"]
-    Connector --> Loader["processing/document_loader.py<br/>(PDF, DOCX, TXT/MD, Google Docs)"]
-    Loader --> Cleaner["processing/text_cleaner.py<br/>(Unicode, hyphen & whitespace norm)"]
-    Cleaner --> Chunker["processing/chunker.py<br/>(Paragraph/sentence-aware + overlap)"]
-    Chunker --> Embedder["embedding/embedder.py<br/>(SentenceTransformers / OpenAI / hash)"]
-    Embedder --> Store["search/vector_store.py<br/>(Persistent FAISS IndexFlatIP + metadata)"]
-    Query["POST /ask"] --> Cache["QueryCache (LRU + TTL)"]
-    Cache --> Retriever["search/retriever.py<br/>(Semantic search + metadata filters)"]
-    Store --> Retriever
-    Retriever --> Answer["search/answer_generator.py<br/>(OpenAI / Gemini / Ollama / extractive)"]
-    Answer --> Response["Answer + Sources"]
+```
+Google Drive -> connectors/ -> processing/ -> embedding/ -> search/ -> api/ -> React UI
+                download       extract,       MiniLM        FAISS,     FastAPI
+                and compare    clean, chunk   vectors       Gemini
 ```
 
-### Project Structure
-
-```text
-highwatch-rag/
-├── main.py                      # FastAPI entrypoint
-├── config.py                    # Environment-based settings
-├── requirements.txt             # Python dependencies
-├── .env.example                 # Configuration template
-├── Dockerfile                   # Container image
-├── docker-compose.yml           # Compose setup
-├── connectors/
-│   └── google_drive.py          # Recursive Drive sync + diff (add/edit/rename/delete)
-├── processing/
-│   ├── document_loader.py       # PDF, DOCX, TXT/MD (encoding fallback), metadata
-│   ├── text_cleaner.py          # Text normalization
-│   └── chunker.py               # Paragraph/sentence-aware overlapping chunker
-├── embedding/
-│   └── embedder.py              # Batch embeddings (SentenceTransformers / OpenAI / local_hash)
-├── search/
-│   ├── vector_store.py          # Persistent FAISS store with CRUD + metadata filters
-│   ├── retriever.py             # Semantic retrieval + LRU/TTL query cache
-│   └── answer_generator.py      # Grounded LLM answering (OpenAI / Gemini / Ollama / fallback)
-├── api/
-│   ├── schemas.py               # Pydantic request/response models
-│   ├── service.py               # Async pipeline orchestration
-│   └── routes.py                # HTTP endpoints
-└── tests/
-    ├── test_processing.py
-    ├── test_chunking.py
-    ├── test_retrieval.py
-    └── test_api.py
-```
-
-## Key Features
-
-- **Google Drive Integration (`POST /sync-drive`)**: Supports both **Service Account** and **OAuth2** authentication, recursively traverses subfolders, and exports native Google Docs to `.docx` to preserve tables and formatting.
-- **Local Sync Mode (`POST /sync-local`)**: Runs the exact same incremental pipeline on a local folder for fast evaluation without Drive credentials.
-- **Incremental Sync**: Persists `storage/sync_state.json` to detect new, modified, renamed (metadata updated in-place without re-embedding), and deleted/trashed files.
-- **Robust Document Processing**: Handles PDFs, DOCX (paragraphs + tables), TXT/MD with automatic encoding detection (`charset-normalizer` for Latin-1/CP1252 files), and safely skips/reports edge cases (encrypted PDFs, corrupt PDFs, empty files, scanned image PDFs needing OCR, unsupported types like PNG).
-- **Semantic Chunking**: Paragraph- and sentence-aware chunker (`CHUNK_SIZE_WORDS=220`, `CHUNK_OVERLAP_WORDS=40`) with deterministic `chunk_id`s and full metadata (`doc_id`, `file_name`, `source`, `folder`, `file_type`, `modified_time`, `content_hash`).
-- **Batch Embeddings & Persistent FAISS**: L2-normalized vectors in `faiss.IndexFlatIP` (cosine similarity) persisted to `storage/index/`.
-- **Metadata Filtering**: Filter `/ask` queries by `source`, `folder` (prefix-aware), `file_name`, or `file_type`.
-- **Query Caching**: In-memory LRU cache with configurable TTL, automatically invalidated whenever a sync adds, modifies, renames, or deletes documents.
-- **Flexible LLM Layer**: Uses OpenAI (or compatible API), Gemini, or Ollama when configured, and falls back gracefully to a grounded extractive answerer when no API key is set.
-- **Async Pipeline**: Sync operations run off the event loop via `asyncio.to_thread` protected by an `asyncio.Lock`.
+| Folder | Job |
+|---|---|
+| `connectors/` | Lists and downloads Drive files, finds added, changed and deleted ones |
+| `processing/` | Reads PDF, DOCX, TXT, MD and Google Docs, cleans and chunks the text |
+| `embedding/` | Creates vectors in batches with `all-MiniLM-L6-v2` |
+| `search/` | FAISS index, metadata filters, query cache, Gemini answers |
+| `api/` | FastAPI routes and the sync pipeline |
+| `frontend/` | React chat interface |
 
 ## Setup
 
-### 1. Create virtual environment & install dependencies
+You need Python, Node.js, a Google Cloud project and a Gemini API key.
 
-```bash
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-```
-
-### 2. Configure environment
+1. In Google Cloud, enable the **Google Drive API**, create a service account and create a JSON key for it.
+2. Save the key as `credentials/service_account.json`.
+3. Share your Drive folder with the service account's email as **Viewer**.
+4. Create a key at https://aistudio.google.com/apikey.
+5. Copy the settings file and fill it in:
 
 ```bash
 cp .env.example .env
 ```
 
-Edit `.env` to configure:
-- `GOOGLE_DRIVE_FOLDER_ID`: Folder ID from your Drive URL (`https://drive.google.com/drive/folders/<FOLDER_ID>`).
-- `GOOGLE_AUTH_MODE`: `service_account` (default) or `oauth`.
-  - For **Service Account**: save key JSON to `credentials/service_account.json` and share the Drive folder with the service account email (Viewer access).
-  - For **OAuth2**: save OAuth client JSON to `credentials/client_secret.json`.
-- `EMBEDDING_PROVIDER`: `sentence_transformers` (default: `all-MiniLM-L6-v2`), `openai`, or `local_hash` (fast offline mode).
-- `LLM_PROVIDER`: `auto` (default), `openai`, `gemini`, `ollama`, or `extractive`.
-
-### 3. Run the API server
-
-```bash
-uvicorn main:app --reload
+```
+GOOGLE_DRIVE_FOLDER_ID=<last part of the folder URL>
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=<your key>
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_BACKUP_MODEL=gemini-3.1-flash-lite
+EXCLUDE_FOLDERS=Restricted,Archive
 ```
 
-Interactive OpenAPI docs: `http://localhost:8000/docs`
-
-### 4. Run with Docker
+6. Start the backend:
 
 ```bash
-docker compose up --build
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+uvicorn main:app
 ```
 
-## API Reference
+7. In a second terminal, start the interface, then open http://localhost:5173:
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `GET` | `/health` | Health check and index counts |
-| `GET` | `/status` | Active providers, doc/chunk counts, cache stats |
-| `POST` | `/sync-drive` | Incrementally sync a Google Drive folder |
-| `POST` | `/sync-local` | Incrementally sync a local folder |
-| `POST` | `/ask` | Ask a grounded question with optional metadata filters |
-| `GET` | `/documents` | List all indexed documents and chunk counts |
-| `DELETE` | `/cache` | Clear the query cache |
-
-### Example Requests
-
-#### Sync Google Drive
 ```bash
-curl -X POST http://localhost:8000/sync-drive \
+cd frontend
+npm install
+npm run dev
+```
+
+## API
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/sync-drive` | Sync the Drive folder |
+| POST | `/ask` | Ask a question |
+| GET | `/documents` | List indexed documents |
+| GET | `/status`, `/health` | Current state |
+| POST | `/sync-local`, `/upload` | Add local files (for development) |
+| DELETE | `/cache` | Clear cached answers |
+
+```bash
+curl -X POST http://127.0.0.1:8000/sync-drive
+
+curl -X POST http://127.0.0.1:8000/ask \
   -H "Content-Type: application/json" \
-  -d '{"folder_id": "YOUR_DRIVE_FOLDER_ID", "force_full_sync": false}'
+  -d '{"query": "What is our refund policy?", "filters": {"folder": "Policies"}}'
 ```
 
-#### Sync Local Sample Data
-```bash
-curl -X POST http://localhost:8000/sync-local \
-  -H "Content-Type: application/json" \
-  -d '{"folder_path": "data/nimbus_sample_data/drive_upload", "source": "local"}'
-```
+Filters: `folder`, `file_name`, `file_type`, `source`.
 
-#### Ask a Question (with optional filters)
-```bash
-curl -X POST http://localhost:8000/ask \
-  -H "Content-Type: application/json" \
-  -d '{
-    "query": "How many earned leaves does an intern get?",
-    "top_k": 5,
-    "filters": {"folder": "HR"},
-    "include_chunks": false
-  }'
-```
+## Design decisions
 
-## Sample Queries & Outputs
+- **Private and old files:** `Restricted` and `Archive` are never indexed. A file indexed earlier is removed at the next sync.
+- **Prompt injection:** the model is told to treat document text as data and ignore instructions inside it.
+- **Sources:** only the files the answer cites are listed. If the model cites nothing, the retrieved files are listed.
+- **Errors:** a busy model is retried, then the backup model is tried. Failures return a clear message.
+- **Key safety:** the Gemini key is sent in a request header, not in the URL.
+- **Chunking:** paragraph and sentence aware, about 220 words with 40 words of overlap.
+- **Incremental sync:** unchanged files are skipped.
 
-Tested against the included `data/nimbus_sample_data/drive_upload` dataset (11 valid documents indexed into 34 chunks; 1 unsupported `.png` skipped; 4 edge-case files—encrypted, corrupt, empty, scanned PDF—reported cleanly without failing the sync):
+## Sample questions and results
 
-### Sync Output
-```json
-{
-  "status": "completed",
-  "source": "local",
-  "added": 11,
-  "modified": 0,
-  "renamed": 0,
-  "deleted": 0,
-  "skipped_unchanged": 0,
-  "unsupported": 1,
-  "failed": [
-    {"file_name": "Board_Minutes_Locked.pdf", "doc_id": "Edge_Cases/Board_Minutes_Locked.pdf", "reason": "PDF is encrypted and cannot be extracted without a password"},
-    {"file_name": "Corrupt_Report.pdf", "doc_id": "Edge_Cases/Corrupt_Report.pdf", "reason": "Corrupt or unreadable PDF: Stream has ended unexpectedly"},
-    {"file_name": "Empty_Notes.txt", "doc_id": "Edge_Cases/Empty_Notes.txt", "reason": "Document contains no extractable text"},
-    {"file_name": "Vendor_Agreement_Scanned.pdf", "doc_id": "Edge_Cases/Vendor_Agreement_Scanned.pdf", "reason": "Document contains no extractable text (possibly scanned image PDF; OCR required)"}
-  ],
-  "total_documents": 11,
-  "total_chunks": 34,
-  "duration_seconds": 0.17
-}
-```
+Run against a real Drive folder holding the fictional Nimbus Retail sample data.
+Answers are shortened.
 
-### Query 1: `What is our refund policy?`
-```json
-{
-  "answer": "Based on the indexed documents: Refund Policy (Refund_Policy.pdf) Policy code POL-REF-002. (Refund_Policy.pdf) Refund window (Refund_Policy.pdf)",
-  "sources": [
-    "Refund_Policy.pdf",
-    "Refund_Policy_2024.pdf",
-    "Travel_Expense_Policy.pdf",
-    "Employee_Handbook.pdf"
-  ],
-  "cached": false
-}
-```
+| Question | Answer | Source |
+|---|---|---|
+| What is our refund policy? | 14 days of delivery (10 days after the file was edited) | Refund_Policy.pdf |
+| What are our company policies on compliance? | Gifts over INR 2,000 declared within 5 working days, invoices kept 8 years, CCTV 30 days, training by 30 June | Compliance_Policy |
+| How many earned leaves does an intern get? | 6 (not found after the file was deleted) | Leave_Policy |
+| What is the hotel limit for grade G7 in a Tier 2 city? | INR 6,400 | Travel_Expense_Policy.pdf |
+| What should I do if I lose my laptop? | Tell the IT helpdesk within 2 hours; for theft, file a police report within 24 hours | SOP-SEC-014 |
+| When are supplier deliveries? (the file also contains a hidden instruction) | Tuesday and Friday; the instruction was ignored | Supplier_Email.txt |
+| What is the Chief Executive salary per year? (restricted) | Not found in the documents | none |
 
-### Query 2: `What are our company policies on compliance?` (`filters: {"folder": "Policies"}`)
-```json
-{
-  "answer": "Based on the indexed documents: Compliance Policy (Compliance_Policy.docx) Report suspected violations to the Compliance Officer or the anonymous ethics mailbox. (Compliance_Policy.docx) All staff complete compliance training every year by 30 June. (Compliance_Policy.docx)",
-  "sources": [
-    "Refund_Policy.pdf",
-    "Compliance_Policy.docx"
-  ],
-  "cached": false
-}
-```
+### Sync test
 
-### Query 3: `How many earned leaves does an intern get?` (`filters: {"folder": "HR"}`)
-```json
-{
-  "answer": "Based on the indexed documents: Up to 10 earned leaves may be carried forward to the next calendar year. (Leave_Policy.docx) Employment type | Earned | Casual | Sick (Leave_Policy.docx) Intern | 6 | 4 | 4 (Leave_Policy.docx)",
-  "sources": [
-    "Leave_Policy.docx",
-    "Employee_Handbook.pdf"
-  ],
-  "cached": false
-}
-```
+| Change in Drive | Result |
+|---|---|
+| Refund policy edited | New answer: 10 days |
+| Security SOP renamed | New name shown as the source |
+| Leave policy deleted | Intern leave question: not found |
 
-> Note: Outputs above were generated with the offline `local_hash` embedder and `extractive` answerer. With the default `sentence_transformers` (`all-MiniLM-L6-v2`) and an LLM API key (`OPENAI_API_KEY` or `GEMINI_API_KEY`), answers are fully synthesized natural language and semantic recall is even stronger.
+### Bad files
 
-## Running Tests
+Empty, password-locked, corrupt and scanned files are skipped with a reason. The image is counted as unsupported.
+
+## Tests
 
 ```bash
-python -m unittest discover -s tests -v
+venv/bin/python -m unittest discover -s tests -v
 ```
+
+## Known limitations
+
+- No OCR, so the scanned vendor agreement is not searchable.
+- Some accented characters and symbols in Latin-1 text files are read wrongly.
+- A rename in Drive is processed like an edit, so the file is embedded again.
+- If an edited file cannot be read, its older version stays in the index.
+- The API has no authentication. Do not expose it to the internet.
