@@ -1,133 +1,358 @@
 # Highwatch RAG over Google Drive
 
-Ask questions about the documents in a Google Drive folder and get answers with their sources.
+Ask questions about documents in a Google Drive folder and receive AI-generated answers with their sources.
+
 Built for the Highwatch AI trial assignment.
 
-## How it works
+## Features
 
+- Google Drive document synchronization
+- PDF, DOCX, TXT, Markdown and Google Docs processing
+- Text extraction, cleaning and chunking
+- Semantic search using Sentence Transformers
+- FAISS vector database
+- Gemini-powered answers
+- Source citations for answers
+- Incremental document synchronization
+- React-based chat interface
+- FastAPI backend
+- Local document syncing and upload support
+
+## Project Structure
+
+```text
+highwatch-rag/
+├── api/                 # FastAPI routes and services
+├── connectors/          # Google Drive integration
+├── processing/          # Document extraction and chunking
+├── embedding/           # Text embeddings
+├── search/              # FAISS search and answer generation
+├── frontend/            # React + Vite frontend
+├── tests/               # Automated tests
+├── data/                # Sample/local data
+├── main.py              # Backend entry point
+├── requirements.txt     # Python dependencies
+└── README.md
 ```
-Google Drive -> connectors/ -> processing/ -> embedding/ -> search/ -> api/ -> React UI
-                download       extract,       MiniLM        FAISS,     FastAPI
-                and compare    clean, chunk   vectors       Gemini
+
+## Prerequisites
+
+Install the following:
+
+- Python 3.10 or newer recommended
+- Node.js and npm
+- Git
+- Google Cloud project (for Google Drive integration)
+- Gemini API key (for AI-generated answers)
+
+Check your installed versions:
+
+```bash
+python3 --version
+node --version
+npm --version
+git --version
 ```
 
-| Folder | Job |
-|---|---|
-| `connectors/` | Lists and downloads Drive files, finds added, changed and deleted ones |
-| `processing/` | Reads PDF, DOCX, TXT, MD and Google Docs, cleans and chunks the text |
-| `embedding/` | Creates vectors in batches with `all-MiniLM-L6-v2` |
-| `search/` | FAISS index, metadata filters, query cache, Gemini answers |
-| `api/` | FastAPI routes and the sync pipeline |
-| `frontend/` | React chat interface |
+## 1. Clone the Repository
 
-## Setup
+```bash
+git clone https://github.com/divynst-png/highwatch-rag.git
 
-You need Python, Node.js, a Google Cloud project and a Gemini API key.
+cd highwatch-rag
+```
 
-1. In Google Cloud, enable the **Google Drive API**, create a service account and create a JSON key for it.
-2. Save the key as `credentials/service_account.json`.
-3. Share your Drive folder with the service account's email as **Viewer**.
-4. Create a key at https://aistudio.google.com/apikey.
-5. Copy the settings file and fill it in:
+## 2. Backend Setup
+
+Create a Python virtual environment:
+
+```bash
+python3 -m venv venv
+```
+
+Activate it:
+
+**macOS / Linux:**
+
+```bash
+source venv/bin/activate
+```
+
+**Windows:**
+
+```bash
+venv\Scripts\activate
+```
+
+Install backend dependencies:
+
+```bash
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+## 3. Environment Configuration
+
+Create your local environment file:
 
 ```bash
 cp .env.example .env
 ```
 
-```
-GOOGLE_DRIVE_FOLDER_ID=<last part of the folder URL>
+Open `.env` and configure the required values:
+
+```env
+GOOGLE_DRIVE_FOLDER_ID=your_google_drive_folder_id
 LLM_PROVIDER=gemini
-GEMINI_API_KEY=<your key>
-GEMINI_MODEL=gemini-3.5-flash-lite
-GEMINI_BACKUP_MODEL=gemini-3.1-flash-lite
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=your_configured_gemini_model
+GEMINI_BACKUP_MODEL=your_backup_gemini_model
 EXCLUDE_FOLDERS=Restricted,Archive
 ```
 
-6. Start the backend:
+Use the model names supported by your configured application.
+
+### Google Drive Setup
+
+1. Open Google Cloud Console.
+2. Enable the Google Drive API.
+3. Create a service account and download its JSON key.
+4. Save the key as `credentials/service_account.json`.
+5. Share the Google Drive folder with the service account email.
+6. Give the service account Viewer access.
+7. Add your Google Drive folder ID to `.env`.
+
+Get a Gemini API key:
+
+https://aistudio.google.com/apikey
+
+**Important:** Never upload `.env`, service account JSON files, API keys or credentials to GitHub.
+
+## 4. Start the Backend Server
+
+Open Terminal 1.
+
+From the project root:
 
 ```bash
-python3 -m venv venv
+cd ~/Desktop/Ai-Projects/highwatch-rag
 source venv/bin/activate
-pip install -r requirements.txt
-uvicorn main:app
+python -m uvicorn main:app --reload --port 8000
 ```
 
-7. In a second terminal, start the interface, then open http://localhost:5173:
+The backend should run at:
+
+http://127.0.0.1:8000
+
+Keep this terminal open while using the application.
+
+### Check Backend Health
+
+Open a second terminal and run:
 
 ```bash
-cd frontend
+curl http://127.0.0.1:8000/health
+```
+
+Expected response:
+
+```json
+{
+  "status": "ok",
+  "total_documents": 7,
+  "total_chunks": 30
+}
+```
+
+Document and chunk counts may differ depending on your data.
+
+### API Documentation
+
+Open:
+
+http://127.0.0.1:8000/docs
+
+### Check Other Backend Endpoints
+
+```bash
+curl http://127.0.0.1:8000/status
+
+curl http://127.0.0.1:8000/documents
+```
+
+## 5. Start the Frontend Server
+
+Open Terminal 2.
+
+```bash
+cd ~/Desktop/Ai-Projects/highwatch-rag/frontend
 npm install
 npm run dev
 ```
 
-## API
+The frontend should run at:
 
-| Method | Endpoint | Purpose |
+http://localhost:5173
+
+Open that URL in your browser to use Highwatch RAG.
+
+Keep this terminal open while using the application.
+
+### Check Frontend
+
+```bash
+curl -I http://localhost:5173
+```
+
+A successful response should contain:
+
+```text
+HTTP/1.1 200 OK
+```
+
+## 6. Run Automated Tests
+
+Open a separate terminal from the project root:
+
+```bash
+cd ~/Desktop/Ai-Projects/highwatch-rag
+
+source venv/bin/activate
+
+python -m unittest discover -s tests -v
+```
+
+The test suite checks the backend functionality and application behavior.
+
+## 7. Build the Frontend
+
+To check whether the frontend can be built for production:
+
+```bash
+cd ~/Desktop/Ai-Projects/highwatch-rag/frontend
+
+npm run build
+```
+
+To preview the production build:
+
+```bash
+npm run preview
+```
+
+## 8. Useful API Endpoints
+
+| Method | Endpoint | Description |
 |---|---|---|
-| POST | `/sync-drive` | Sync the Drive folder |
-| POST | `/ask` | Ask a question |
+| GET | `/health` | Backend health check |
+| GET | `/status` | Current application status |
 | GET | `/documents` | List indexed documents |
-| GET | `/status`, `/health` | Current state |
-| POST | `/sync-local`, `/upload` | Add local files (for development) |
+| POST | `/sync-drive` | Synchronize Google Drive |
+| POST | `/ask` | Ask a question |
+| POST | `/sync-local` | Synchronize local files |
+| POST | `/upload` | Upload local files |
 | DELETE | `/cache` | Clear cached answers |
+
+### Example: Synchronize Google Drive
 
 ```bash
 curl -X POST http://127.0.0.1:8000/sync-drive
+```
 
+### Example: Ask a Question
+
+```bash
 curl -X POST http://127.0.0.1:8000/ask \
   -H "Content-Type: application/json" \
   -d '{"query": "What is our refund policy?", "filters": {"folder": "Policies"}}'
 ```
 
-Filters: `folder`, `file_name`, `file_type`, `source`.
+Available filters include:
 
-## Design decisions
+- `folder`
+- `file_name`
+- `file_type`
+- `source`
 
-- **Private and old files:** `Restricted` and `Archive` are never indexed. A file indexed earlier is removed at the next sync.
-- **Prompt injection:** the model is told to treat document text as data and ignore instructions inside it.
-- **Sources:** only the files the answer cites are listed. If the model cites nothing, the retrieved files are listed.
-- **Errors:** a busy model is retried, then the backup model is tried. Failures return a clear message.
-- **Key safety:** the Gemini key is sent in a request header, not in the URL.
-- **Chunking:** paragraph and sentence aware, about 220 words with 40 words of overlap.
-- **Incremental sync:** unchanged files are skipped.
+## 9. Stopping the Servers
 
-## Sample questions and results
+To stop either server:
 
-Run against a real Drive folder holding the fictional Nimbus Retail sample data.
-Answers are shortened.
+1. Open the terminal running that server.
+2. Press `CTRL + C`.
 
-| Question | Answer | Source |
-|---|---|---|
-| What is our refund policy? | 14 days of delivery (10 days after the file was edited) | Refund_Policy.pdf |
-| What are our company policies on compliance? | Gifts over INR 2,000 declared within 5 working days, invoices kept 8 years, CCTV 30 days, training by 30 June | Compliance_Policy |
-| How many earned leaves does an intern get? | 6 (not found after the file was deleted) | Leave_Policy |
-| What is the hotel limit for grade G7 in a Tier 2 city? | INR 6,400 | Travel_Expense_Policy.pdf |
-| What should I do if I lose my laptop? | Tell the IT helpdesk within 2 hours; for theft, file a police report within 24 hours | SOP-SEC-014 |
-| When are supplier deliveries? (the file also contains a hidden instruction) | Tuesday and Friday; the instruction was ignored | Supplier_Email.txt |
-| What is the Chief Executive salary per year? (restricted) | Not found in the documents | none |
-
-### Sync test
-
-| Change in Drive | Result |
-|---|---|
-| Refund policy edited | New answer: 10 days |
-| Security SOP renamed | New name shown as the source |
-| Leave policy deleted | Intern leave question: not found |
-
-### Bad files
-
-Empty, password-locked, corrupt and scanned files are skipped with a reason. The image is counted as unsupported.
-
-## Tests
+To leave the Python virtual environment:
 
 ```bash
-venv/bin/python -m unittest discover -s tests -v
+deactivate
 ```
 
-## Known limitations
+## 10. Troubleshooting
 
-- No OCR, so the scanned vendor agreement is not searchable.
-- Some accented characters and symbols in Latin-1 text files are read wrongly.
-- A rename in Drive is processed like an edit, so the file is embedded again.
-- If an edited file cannot be read, its older version stays in the index.
-- The API has no authentication. Do not expose it to the internet.
+### Backend does not start
+
+Make sure you are in the project root and the virtual environment is activated.
+
+```bash
+cd ~/Desktop/Ai-Projects/highwatch-rag
+source venv/bin/activate
+python -m uvicorn main:app --reload --port 8000
+```
+
+If dependencies are missing:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+### Frontend does not start
+
+```bash
+cd ~/Desktop/Ai-Projects/highwatch-rag/frontend
+npm install
+npm run dev
+```
+
+### Frontend cannot connect to backend
+
+- Confirm that the backend is running on port 8000.
+- Check the backend health endpoint.
+- Check the frontend API configuration.
+- Check the browser console for errors.
+
+### Port already in use
+
+Stop the other server process using that port, or configure a different port.
+
+## Design Decisions
+
+- Restricted and archived folders are excluded from indexing.
+- Document text is treated as data, not as instructions to the AI.
+- Answers include relevant source documents.
+- Temporary model failures are retried, with a backup model configured.
+- Gemini API keys are sent through request headers, not URLs.
+- Text is chunked using paragraph- and sentence-aware processing.
+- Unchanged Drive files are skipped during incremental synchronization.
+
+## Sample Questions
+
+The application can answer questions about sample Nimbus Retail documents, including:
+
+- What is our refund policy?
+- What are our company compliance policies?
+- How many earned leaves does an intern get?
+- What is the hotel limit for grade G7 in a Tier 2 city?
+- What should I do if I lose my laptop?
+
+## Known Limitations
+
+- Scanned PDFs require OCR, which is not currently supported.
+- Empty, encrypted and corrupted documents cannot be extracted.
+- Some accented characters in Latin-1 text files may not be read correctly.
+- A renamed Drive file may be processed again.
+- If an edited file cannot be read, its older indexed version may remain.
+- The API does not currently provide authentication. Do not expose it directly to the public internet.
+
+## License
+
+Add your chosen project license here.
