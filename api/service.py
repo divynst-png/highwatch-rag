@@ -63,7 +63,14 @@ class RAGService:
             oauth_token_file=settings.google_oauth_token_file,
             download_dir=settings.drive_download_dir,
         )
-        self._sync_lock = asyncio.Lock()
+        self._lock: Optional[asyncio.Lock] = None
+
+    @property
+    def _sync_lock(self) -> asyncio.Lock:
+        # Created on first use: Python 3.9 ties a lock to the event loop it is made in
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        return self._lock
 
     def _is_excluded(self, folder: str) -> bool:
         blocked = {n.strip().lower() for n in self.settings.exclude_folders.split(",") if n.strip()}
@@ -195,7 +202,7 @@ class RAGService:
         failed: List[Dict] = []
 
         for file_path in sorted(root.rglob("*")):
-            if not file_path.is_file():
+            if not file_path.is_file() or file_path.name.startswith("."):
                 continue
 
             if self._is_excluded(file_path.relative_to(root).parent.as_posix()):
