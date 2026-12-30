@@ -50,6 +50,7 @@ class RAGService:
             ollama_base_url=settings.ollama_base_url,
             ollama_model=settings.ollama_model,
             timeout_seconds=settings.llm_timeout_seconds,
+            gemini_backup_model=settings.gemini_backup_model,
         )
         self.cache = QueryCache(
             max_size=settings.cache_max_size,
@@ -63,6 +64,10 @@ class RAGService:
             download_dir=settings.drive_download_dir,
         )
         self._sync_lock = asyncio.Lock()
+
+    def _is_excluded(self, folder: str) -> bool:
+        blocked = {n.strip().lower() for n in self.settings.exclude_folders.split(",") if n.strip()}
+        return any(part.lower() in blocked for part in folder.split("/"))
 
     def _index_loaded_document(self, document: Dict) -> int:
         document["text"] = clean_text(document["text"])
@@ -81,7 +86,9 @@ class RAGService:
     def _sync_drive_blocking(self, folder_id: str, force_full_sync: bool) -> Dict:
         start = time.monotonic()
         state = SyncState() if force_full_sync else SyncState.load(self.settings.sync_state_path)
-        remote_files = self.drive_connector.list_files_recursive(folder_id)
+        listed = self.drive_connector.list_files_recursive(folder_id)
+        remote_files = [rf for rf in listed if not self._is_excluded(rf.folder)]
+        excluded_count = len(listed) - len(remote_files)
 
         unsupported_count = sum(1 for rf in remote_files if rf.target_extension is None)
         added, modified, renamed, unchanged_ids, deleted_ids = self.drive_connector.compute_diff(
@@ -163,6 +170,7 @@ class RAGService:
             "deleted": deleted_count,
             "skipped_unchanged": len(unchanged_ids),
             "unsupported": unsupported_count,
+            "excluded": excluded_count,
             "failed": failed,
             "total_documents": len(self.vector_store.unique_documents()),
             "total_chunks": self.vector_store.total_chunks,
@@ -179,6 +187,7 @@ class RAGService:
         active_doc_ids = set()
 
         added_count = 0
+        excluded_count = 0
         modified_count = 0
         skipped_unchanged = 0
         unsupported_count = 0
@@ -187,6 +196,10 @@ class RAGService:
 
         for file_path in sorted(root.rglob("*")):
             if not file_path.is_file():
+                continue
+
+            if self._is_excluded(file_path.relative_to(root).parent.as_posix()):
+                excluded_count += 1
                 continue
 
             ext = file_path.suffix.lower()
@@ -247,6 +260,7 @@ class RAGService:
             "deleted": deleted_count,
             "skipped_unchanged": skipped_unchanged,
             "unsupported": unsupported_count,
+            "excluded": excluded_count,
             "failed": failed,
             "total_documents": len(self.vector_store.unique_documents()),
             "total_chunks": self.vector_store.total_chunks,
@@ -274,6 +288,8 @@ class RAGService:
         clean_folder = (folder or "Uploads").strip().strip("/\\") or "Uploads"
         # Prevent path traversal in folder name
         safe_folder = Path(clean_folder).name or "Uploads"
+        if self._is_excluded(safe_folder):
+            raise ValueError(f"Folder '{safe_folder}' is excluded from indexing")
         upload_root = self.settings.storage_dir / "uploads"
         dest_dir = upload_root / safe_folder
         dest_dir.mkdir(parents=True, exist_ok=True)

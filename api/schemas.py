@@ -62,6 +62,7 @@ class SyncResponse(BaseModel):
     deleted: int = 0
     skipped_unchanged: int = 0
     unsupported: int = 0
+    excluded: int = 0
     failed: List[FileSyncError] = Field(default_factory=list)
     total_documents: int = 0
     total_chunks: int = 0

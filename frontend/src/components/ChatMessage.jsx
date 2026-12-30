@@ -1,6 +1,8 @@
 import { Leaf } from 'lucide-react';
 import SourceCard from './SourceCard';
 
+const bold = (t) => t.split('**').map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part));
+
 function renderFormattedText(text) {
   const blocks = (text || '').split(/\n{2,}/).filter(Boolean);
 
@@ -14,7 +16,7 @@ function renderFormattedText(text) {
         <ul key={blockIdx} className="list-disc pl-5 space-y-1 my-1.5">
           {lines.map((line, i) => (
             <li key={i} className="text-[15px] leading-relaxed text-bark">
-              {line.replace(/^\s*[-*•]\s+/, '')}
+              {bold(line.replace(/^\s*[-*•]\s+/, ''))}
             </li>
           ))}
         </ul>
@@ -26,7 +28,7 @@ function renderFormattedText(text) {
         key={blockIdx}
         className="text-[15px] leading-relaxed text-bark whitespace-pre-wrap"
       >
-        {block}
+        {bold(block)}
       </p>
     );
   });
@@ -48,7 +50,7 @@ export default function ChatMessage({ message }) {
   }
 
   // Pair unique source names with their best matching chunk if the API returned chunks
-  const chunks = Array.isArray(message.chunks) ? message.chunks : [];
+  const chunks = Array.isArray(message.chunks) ? message.chunks.filter((c) => (message.sources || []).includes(c.file_name)) : [];
   const sourceNames = Array.isArray(message.sources) ? message.sources : [];
   const citationItems =
     chunks.length > 0

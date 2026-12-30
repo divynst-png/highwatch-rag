@@ -6,6 +6,8 @@ from typing import List
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 
+from search.answer_generator import LLMError
+
 from api.schemas import (
     AskRequest,
     AskResponse,
@@ -110,6 +112,8 @@ async def ask(request: Request, body: AskRequest):
             filters=filters,
             include_chunks=body.include_chunks,
         )
+    except LLMError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Query failed: {exc}") from exc
 

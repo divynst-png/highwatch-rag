@@ -77,6 +77,9 @@ class Settings:
     )
     embedding_batch_size: int = field(default_factory=lambda: _get_int("EMBEDDING_BATCH_SIZE", 32))
 
+    # Folders that are never indexed (any level, not case sensitive)
+    exclude_folders: str = field(default_factory=lambda: os.getenv("EXCLUDE_FOLDERS", "Restricted,Archive"))
+
     # Retrieval & caching
     default_top_k: int = field(default_factory=lambda: _get_int("DEFAULT_TOP_K", 5))
     min_similarity_score: float = field(default_factory=lambda: _get_float("MIN_SIMILARITY_SCORE", 0.15))
@@ -93,7 +96,10 @@ class Settings:
     openai_base_url: str = field(default_factory=lambda: os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"))
     openai_model: str = field(default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-4o-mini"))
     gemini_api_key: str = field(default_factory=lambda: os.getenv("GEMINI_API_KEY", ""))
-    gemini_model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-2.0-flash"))
+    gemini_model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"))
+    gemini_backup_model: str = field(
+        default_factory=lambda: os.getenv("GEMINI_BACKUP_MODEL", "gemini-3.1-flash-lite")
+    )
     ollama_base_url: str = field(default_factory=lambda: os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"))
     ollama_model: str = field(default_factory=lambda: os.getenv("OLLAMA_MODEL", "llama3.2"))
     llm_timeout_seconds: int = field(default_factory=lambda: _get_int("LLM_TIMEOUT_SECONDS", 30))

@@ -2,19 +2,19 @@ import { BookText, Compass, FileSearch, ShieldCheck } from 'lucide-react';
 
 const SUGGESTIONS = [
   {
-    text: 'What is the leave policy?',
+    text: 'What is our refund policy?',
     icon: BookText,
   },
   {
-    text: 'Summarize the HR guidelines.',
+    text: 'What is the hotel limit for grade G7 in a Tier 2 city?',
     icon: Compass,
   },
   {
-    text: 'What are the important compliance rules?',
+    text: 'What are our company policies on compliance?',
     icon: ShieldCheck,
   },
   {
-    text: 'Find the document about employee onboarding.',
+    text: 'What should I do if I lose my laptop?',
     icon: FileSearch,
   },
 ];
